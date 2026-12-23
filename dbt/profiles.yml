@@ -1,0 +1,15 @@
+# Connection details come from the environment (set in docker-compose.yml /
+# .env), so nothing secret lives here. Defaults let you run dbt from a laptop
+# against the compose Postgres (port 5432 published).
+raiya_travels:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('RAIYA_DB_HOST', 'localhost') }}"
+      port: "{{ env_var('RAIYA_DB_PORT', '5432') | as_number }}"
+      dbname: "{{ env_var('RAIYA_DB_NAME', 'raiya_travels') }}"
+      user: "{{ env_var('RAIYA_DB_USER', 'raiya_travels') }}"
+      password: "{{ env_var('RAIYA_DB_PASSWORD') }}"
+      schema: public
+      threads: 1

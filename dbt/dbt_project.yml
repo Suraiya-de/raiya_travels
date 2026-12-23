@@ -1,0 +1,22 @@
+# dbt project for the Raiya Travels fare pipeline.
+# DE-2 scope: raw (loaded by scripts/load_raw.py) -> staging. Intermediate and mart config belongs to DE-3.
+name: raiya_travels
+version: "1.0.0"
+config-version: 2
+profile: raiya_travels
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+# Optional backfill switch. Leave null for a normal run (process everything);
+# pass --vars '{day: "2026-08-11"}' to process just that sale date.
+vars:
+  day: null
+
+models:
+  raiya_travels:
+    staging:
+      +schema: staging
+      +materialized: view
