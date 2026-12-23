@@ -17,6 +17,8 @@ select distinct
     amount::numeric(12, 2)       as amount,
     'northstar'                  as source
 from {{ source('raw', 'northstar_fares') }}
-{% if var('day', none) not in [none, ''] %}
+-- The day filter applies only to incremental runs: a first build or --full-refresh
+-- always loads every date, so the table never starts with one day of history.
+{% if is_incremental() and var('day', none) not in [none, ''] %}
 where sale_date::date = '{{ var("day") }}'::date
 {% endif %}

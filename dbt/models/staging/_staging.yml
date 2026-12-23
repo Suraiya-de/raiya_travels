@@ -8,7 +8,8 @@ models:
   - name: stg_sales
     description: >
       Cleaned NorthStar fares. One row per (source, sale_id). Exact duplicate rows are
-      removed. Incremental; accepts the optional `day` var for backfills. A sale_id
+      removed. Incremental; the optional `day` var limits an incremental run to one sale
+      date (a first build or --full-refresh loads every date). A sale_id
       repeated with a different amount is kept on purpose so the unique test fails.
     data_tests: &stg_model_tests
       - unique_combination_of_columns:
@@ -40,6 +41,6 @@ models:
     description: >
       Cleaned AeroLink fares, renamed to the same columns as stg_sales
       (order_id -> sale_id, order_date -> sale_date, total -> amount). One row per
-      (source, sale_id). Incremental; accepts the optional `day` var.
+      (source, sale_id). Incremental; same `day` var rule as stg_sales.
     data_tests: *stg_model_tests
     columns: *stg_columns
