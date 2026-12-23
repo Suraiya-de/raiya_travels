@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: daily_sales
+    description: >
+      Total fare amount per sale date, NorthStar and AeroLink together. This is the
+      table Amina's morning report reads. Rebuilt as a full table on every run, so a
+      rerun or a backfill replaces the totals instead of adding to them. Only built
+      when every test upstream has passed.
+    columns:
+      - name: sale_date
+        description: Date of the sale. One row per date.
+        data_tests:
+          - not_null
+          - unique
+      - name: total_amount
+        description: Sum of amount for that date across both consolidators.
+        data_tests:
+          - not_null
+          - not_negative

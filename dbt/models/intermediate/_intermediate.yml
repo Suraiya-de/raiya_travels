@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: int_all_sales
+    description: >
+      NorthStar and AeroLink fares in one list (union all of stg_sales and
+      stg_online_sales). One row per (source, sale_id). Uses union all, not union,
+      so a repeated sale_id with a different amount is never hidden from the tests.
+      The same checks as staging run again here, because this is the single input
+      to every KPI.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [source, sale_id]
+    columns:
+      - name: sale_id
+        description: Consolidator's own sale identifier. Unique only together with source.
+        data_tests:
+          - not_null
+      - name: sale_date
+        description: Date of the sale.
+        data_tests:
+          - not_null
+      - name: amount
+        description: Fare amount, numeric(12,2). Never negative.
+        data_tests:
+          - not_null
+          - not_negative
+      - name: source
+        description: Which consolidator the row came from. Both must be present for a complete KPI.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['northstar', 'aerolink']
