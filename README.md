@@ -11,7 +11,7 @@ CSV files ──load_raw.py──▶ raw ──dbt──▶ staging ──▶ in
 
 **Stack:** PostgreSQL 16 · dbt 1.11 (dbt-postgres) · Airflow 3 · Python · Docker Compose
 
-We load first and transform inside the database (ELT). The reasons are in [docs/etl_vs_elt.md](docs/etl_vs_elt.md).
+We load first and transform inside the database (ELT). The reasons are in the [ETL vs ELT decision note](docs/adr/0001-elt-not-etl.md). Every other design decision is recorded in [docs/adr/](docs/adr/README.md).
 
 ---
 
@@ -143,7 +143,7 @@ Then run `dbt build --full-refresh`. Staging is rebuilt from what is left in raw
 │   │   ├── intermediate/      int_all_sales
 │   │   └── mart/              daily_sales
 │   └── tests/generic/         custom tests: not_negative, unique_combination_of_columns
-├── docs/etl_vs_elt.md         why we chose ELT
+├── docs/adr/                  architecture decision records (0001 is the ETL vs ELT note)
 ├── scripts/load_raw.py        CSV -> raw loader
 ├── fares_northstar_*.csv      test files: exact duplicate and conflicting amounts (kept out of data/)
 ├── docker-compose.yml         Postgres, Airflow, Mailpit

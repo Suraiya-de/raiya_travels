@@ -1,6 +1,6 @@
-# Decision note: ELT, not ETL
+# ADR 0001: ELT, not ETL (the ETL vs ELT decision note)
 
-**Date:** 2026-12-23 · **Ticket:** DE-4 · **Author:** Andrew
+**Date:** 2026-12-23 · **Decided by:** the team · **Written by:** Andrew · **Ticket:** DE-4
 
 ## The question
 
