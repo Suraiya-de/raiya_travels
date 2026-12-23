@@ -7,6 +7,7 @@ profile: raiya_travels
 
 model-paths: ["models"]
 macro-paths: ["macros"]
+test-paths: ["tests"]       # custom tests: tests/generic/ (not_negative, unique_combination_of_columns)
 target-path: "target"
 clean-targets: ["target", "dbt_packages"]
 

@@ -1,22 +1,45 @@
 version: 2
 
+# Tests run right after each model is built (dbt build). If one fails, every
+# model downstream of it (int_all_sales, daily_sales) is SKIPPED, so the mart
+# keeps yesterday's correct totals instead of being rebuilt with bad data.
+
 models:
   - name: stg_sales
     description: >
       Cleaned NorthStar fares. One row per (source, sale_id). Exact duplicate rows are
-      removed. Incremental; accepts the optional `day` var for backfills.
+      removed. Incremental; accepts the optional `day` var for backfills. A sale_id
+      repeated with a different amount is kept on purpose so the unique test fails.
+    data_tests: &stg_model_tests
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [source, sale_id]
     columns: &stg_columns
       - name: sale_id
-        description: Consolidator's own sale identifier.
+        description: Consolidator's own sale identifier. Unique only together with source.
+        data_tests:
+          - not_null
       - name: sale_date
         description: Date of the sale.
+        data_tests:
+          - not_null
       - name: amount
-        description: Fare amount, numeric(12,2).
+        description: Fare amount, numeric(12,2). Never negative.
+        data_tests:
+          - not_null
+          - not_negative
       - name: source
         description: Which consolidator the row came from (northstar or aerolink).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['northstar', 'aerolink']
 
   - name: stg_online_sales
     description: >
-      Cleaned AeroLink fares, renamed to the same columns as stg_sales. One row per
+      Cleaned AeroLink fares, renamed to the same columns as stg_sales
+      (order_id -> sale_id, order_date -> sale_date, total -> amount). One row per
       (source, sale_id). Incremental; accepts the optional `day` var.
+    data_tests: *stg_model_tests
     columns: *stg_columns
