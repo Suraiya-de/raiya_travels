@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: stg_sales
+    description: >
+      Cleaned NorthStar fares. One row per (source, sale_id). Exact duplicate rows are
+      removed. Incremental; accepts the optional `day` var for backfills.
+    columns: &stg_columns
+      - name: sale_id
+        description: Consolidator's own sale identifier.
+      - name: sale_date
+        description: Date of the sale.
+      - name: amount
+        description: Fare amount, numeric(12,2).
+      - name: source
+        description: Which consolidator the row came from (northstar or aerolink).
+
+  - name: stg_online_sales
+    description: >
+      Cleaned AeroLink fares, renamed to the same columns as stg_sales. One row per
+      (source, sale_id). Incremental; accepts the optional `day` var.
+    columns: *stg_columns
