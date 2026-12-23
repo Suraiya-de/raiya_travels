@@ -1,5 +1,7 @@
 # ADR 0004: Incremental staging on (source, sale_id), and a mart rebuilt in full
 
+> **Amended by [ADR 0007](0007-airflow-schedule-and-one-writer.md):** the `day` var now applies only to incremental runs. A first build or `--full-refresh` loads every date.
+
 **Date:** 2026-12-23 · **Decided by:** Michael (DE-2, staging) and Samuel (DE-3, mart) · **Written by:** Andrew · **Ticket:** DE-4
 
 ## Context
