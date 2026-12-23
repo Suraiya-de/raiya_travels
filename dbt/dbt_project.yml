@@ -1,5 +1,5 @@
 # dbt project for the Raiya Travels fare pipeline.
-# DE-2 scope: raw (loaded by scripts/load_raw.py) -> staging. Intermediate and mart config belongs to DE-3.
+# Layers: raw (loaded by scripts/load_raw.py) -> staging -> intermediate -> mart.
 name: raiya_travels
 version: "1.0.0"
 config-version: 2
@@ -20,3 +20,9 @@ models:
     staging:
       +schema: staging
       +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    mart:
+      +schema: mart
+      +materialized: table
