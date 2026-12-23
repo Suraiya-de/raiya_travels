@@ -21,6 +21,7 @@ __pycache__/
 
 # dbt
 target/
+.user.yml
 dbt_packages/
 logs/
 
