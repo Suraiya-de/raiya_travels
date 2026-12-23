@@ -79,4 +79,39 @@ openssl rand -hex 32                                                            
 | Andrew | Tests and documentation |
 | Enoch | Airflow, reruns and backfills |
 
+## Contributing — Git workflow
+
+`main` is protected. Nobody pushes directly to it.
+
+1. **Clone** the repo (once):
+2.    ```bash
+   git clone https://github.com/Suraiya-de/raiya_travels.git
+      cd raiya_travels
+         ```
+         2. **Create your branch** before doing any work:
+            ```bash
+               git checkout -b feature/de-2-staging-models
+                  ```
+                  3. **Push your branch** (not main):
+                     ```bash
+                        git add .
+                           git commit -m "Add stg_sales model"
+                              git push origin feature/de-2-staging-models
+                                 ```
+                                 4. **Open a Pull Request** on GitHub targeting `main`.
+                                 5. Wait for a review and approval — then it gets merged.
+
+                                 > **Never run** `git push origin main` — it will be rejected by the branch protection rule.
+
+                                 ## Project tickets
+
+                                 | Ticket | Title | Assignee | Depends on |
+                                 |--------|-------|----------|------------|
+                                 | [DE-1](../../issues/2) | Project setup and sample data | Suraiya | — |
+                                 | [DE-2](../../issues/3) | Staging models | Michael | DE-1 |
+                                 | [DE-3](../../issues/4) | Intermediate and mart models | Samuel | DE-2 |
+                                 | [DE-4](../../issues/5) | Tests and documentation | Andrew | DE-1 / DE-3 |
+                                 | [DE-5](../../issues/6) | Airflow and reruns | Enoch | DE-1 / DE-3 |
+                                 | [DE-6](../../issues/7) | Integration and demo | Everyone | DE-1–DE-5 |
+
 Based on Module 06 (AmaliTech LMS).
