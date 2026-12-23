@@ -1,0 +1,36 @@
+# Environment variables — never commit real values
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Testing
+.pytest_cache/
+
+# Data files — keep sample data, ignore everything else
+*.csv
+*.parquet
+*.xlsx
+!data/**
+!data/online/**
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# DuckDB database files
+*.duckdb
+*.duckdb.wal
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Operating system
+.DS_Store
+Thumbs.db

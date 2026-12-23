@@ -1,0 +1,198 @@
+# Raiya Travels' ops server: Docker and PostgreSQL, and both are staying.
+# This file is the plumbing so you can spend your hours on the pipeline.
+# Based on the official Apache Airflow 3.3.2 docker-compose.yaml, trimmed to
+# LocalExecutor (no Celery, no Redis) and extended with dbt and Mailpit.
+#
+# ONE-TIME INIT, then normal use (see README.md for details):
+#
+#   cp .env.example .env              # fill in every blank; never commit .env
+#   docker compose build              # Airflow 3 image + dbt in /opt/dbt-venv
+#   docker compose up airflow-init    # migrates the metadata DB, creates admin
+#   docker compose up -d              # everything else
+#
+#   Airflow UI:  http://localhost:8080   (user/password from your .env)
+#   Mailpit UI:  http://localhost:8025   (every alert the pipeline sends)
+#
+# Two databases live in the one PostgreSQL 16 instance:
+#   airflow       - Airflow's own metadata. Yours to ignore.
+#   raiya_travels - the warehouse. raw, staging and mart layers go here.
+#
+# ./dags, ./dbt and ./data are mounted into the Airflow containers.
+# No password or secret is written in this file: all of them come from .env.
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: raiya-airflow:3.3.2-dbt1.11
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: >-
+      postgresql+psycopg2://${POSTGRES_USER:-raiya_travels}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/airflow
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set AIRFLOW_JWT_SECRET in .env}
+    AIRFLOW__API_AUTH__JWT_ISSUER: raiya-airflow
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:?set AIRFLOW_API_SECRET_KEY in .env}
+    AIRFLOW__API__EXPOSE_CONFIG: "false"
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
+    # Alerts: every email Airflow sends lands in Mailpit (no real mail leaves).
+    # [smtp] is used by email_on_failure / send_email; the smtp_default
+    # connection is used by SmtpNotifier and EmailOperator (smtp provider).
+    AIRFLOW__SMTP__SMTP_HOST: mailpit
+    AIRFLOW__SMTP__SMTP_PORT: "1025"
+    AIRFLOW__SMTP__SMTP_STARTTLS: "false"
+    AIRFLOW__SMTP__SMTP_SSL: "false"
+    AIRFLOW__SMTP__SMTP_MAIL_FROM: ${ALERT_FROM:-airflow@raiya.test}
+    AIRFLOW_CONN_SMTP_DEFAULT: >-
+      {"conn_type": "smtp", "host": "mailpit", "port": 1025,
+       "extra": {"disable_ssl": true, "disable_tls": true,
+                 "from_email": "${ALERT_FROM:-airflow@raiya.test}"}}
+    ALERT_TO: ${ALERT_TO:-amina.pricing@raiya.test}
+    # Your dbt models reach the warehouse through these. They are read from the
+    # environment at run time -- do not hard-code any of them anywhere.
+    RAIYA_DB_HOST: postgres
+    RAIYA_DB_PORT: "5432"
+    RAIYA_DB_NAME: ${RAIYA_DB_NAME:-raiya_travels}
+    RAIYA_DB_USER: ${POSTGRES_USER:-raiya_travels}
+    RAIYA_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    DBT_PROFILES_DIR: /opt/airflow/dbt
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./dbt:/opt/airflow/dbt
+    - ./data:/opt/airflow/data
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-raiya_travels}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB:       ${RAIYA_DB_NAME:-raiya_travels}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-raiya_travels} -d ${RAIYA_DB_NAME:-raiya_travels}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    # Local SMTP sink with a web inbox: the pipeline's alert channel.
+    image: axllent/mailpit:v1.31.3
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/{logs,dags,plugins,dbt,data}
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,dags,plugins,dbt}
+        /entrypoint airflow version
+        echo "dbt (separate venv):"
+        /opt/dbt-venv/bin/dbt --version
+        echo "init complete"
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?set AIRFLOW_ADMIN_PASSWORD in .env}
+    user: "0:0"
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      # Generous timeout: the airflow CLI is slow to start on a busy laptop.
+      timeout: 60s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      # Scheduler's built-in health endpoint (ENABLE_HEALTH_CHECK above):
+      # lighter than starting the airflow CLI every 30 seconds.
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      # Generous timeout: the airflow CLI is slow to start on a busy laptop.
+      timeout: 60s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      mailpit:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      # Generous timeout: the airflow CLI is slow to start on a busy laptop.
+      timeout: 60s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      # Generous timeout: the airflow CLI is slow to start on a busy laptop.
+      timeout: 60s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
