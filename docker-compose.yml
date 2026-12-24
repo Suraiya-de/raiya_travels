@@ -17,7 +17,7 @@
 #   airflow       - Airflow's own metadata. Yours to ignore.
 #   raiya_travels - the warehouse. raw, staging and mart layers go here.
 #
-# ./dags, ./dbt and ./data are mounted into the Airflow containers.
+# ./dags, ./dbt, ./data and ./scripts are mounted into the Airflow containers.
 # No password or secret is written in this file: all of them come from .env.
 
 x-airflow-common: &airflow-common
@@ -65,6 +65,7 @@ x-airflow-common: &airflow-common
     - ./dags:/opt/airflow/dags
     - ./dbt:/opt/airflow/dbt
     - ./data:/opt/airflow/data
+    - ./scripts:/opt/airflow/scripts
     - ./logs:/opt/airflow/logs
     - ./plugins:/opt/airflow/plugins
   user: "${AIRFLOW_UID:-50000}:0"
@@ -112,6 +113,9 @@ services:
         mkdir -p /opt/airflow/{logs,dags,plugins,dbt,data}
         chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,dags,plugins,dbt}
         /entrypoint airflow version
+        # One slot: sales_pipeline tasks write to the warehouse one at a time,
+        # even when a backfill starts several runs together.
+        /entrypoint airflow pools set raiya_warehouse 1 "sales_pipeline: one warehouse writer at a time"
         echo "dbt (separate venv):"
         /opt/dbt-venv/bin/dbt --version
         echo "init complete"

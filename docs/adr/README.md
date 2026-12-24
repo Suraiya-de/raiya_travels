@@ -10,6 +10,7 @@ Each record explains one decision: the problem, what we chose, and what it costs
 | [0004](0004-incremental-staging-full-rebuild-mart.md) | Incremental staging on `(source, sale_id)`, and a mart rebuilt in full | Michael, Samuel |
 | [0005](0005-custom-tests-failure-skips-mart.md) | Custom tests, and a failed test skips the mart | Andrew |
 | [0006](0006-dbt-in-its-own-virtualenv.md) | dbt in its own Python environment inside the Airflow image | Suraiya |
+| [0007](0007-airflow-schedule-and-one-writer.md) | Airflow runs one sale date per run, one warehouse writer at a time | Enoch |
 
 ## Adding one
 

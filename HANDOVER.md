@@ -1,6 +1,6 @@
 # Handover: where the project stands
 
-_Last updated: 2026-12-23. Covers scaffold, DE-2 (staging), DE-3 (merged) and DE-4 (tests and docs)._
+_Last updated: 2026-12-23. Covers scaffold, DE-2 (staging), DE-3 (merged), DE-4 (tests and docs) and DE-5 (Airflow and reruns)._
 
 ## Done
 - **dbt project scaffolded** in `dbt/` (Postgres, matching `docker-compose.yml`).
@@ -55,6 +55,35 @@ _Last updated: 2026-12-23. Covers scaffold, DE-2 (staging), DE-3 (merged) and DE
 - `int_all_sales` is a **view**, so during a failure it already shows the bad rows. Only the `daily_sales` table keeps the old totals. Reports and the demo should read `mart.daily_sales`.
 - Demo script for the bad-file scenario: README, section "Reruns, duplicates and bad files".
 
+## DE-5: Airflow and reruns (Enoch)
+
+### Done
+- **`dags/sales_pipeline.py`**: `load_raw` (runs `scripts/load_raw.py`) then `dbt_build` (`dbt build --vars '{day: "{{ ds }}"}'`). Nightly at 02:00 UTC on an interval timetable, so `ds` is the sale date being processed. One retry after 2 minutes. `catchup=False`.
+- **One writer at a time:** `max_active_runs=1`, plus both tasks in the `raiya_warehouse` pool (1 slot). The pool is needed because a backfill ignores `max_active_runs`. `airflow-init` in `docker-compose.yml` creates the pool.
+- **Failure alert:** `SmtpNotifier` emails `ALERT_TO` through Mailpit once the last try fails, with the task, sale date, try count and log link.
+- **`./scripts` mounted** into the Airflow containers (open item 1 below).
+- **Staging fix:** the `day` filter now applies only when `is_incremental()`. Before, the first DAG run on an empty warehouse built staging from its own date only (see the first row below).
+- **`tests/test_sales_pipeline_dag.py`**: 5 `unittest` checks (task order, one retry, `max_active_runs` and pool, `day` = `ds`, no catchup). They pass. Against a copy with `retries: 0` and no pool, 4 fail.
+- **ADR 0007** records the schedule, pool and `day` decisions. README has a new section, "Airflow: sales_pipeline".
+
+### Verified (compose stack: Airflow 3.3.2, dbt-core 1.11.15, Postgres 16; fresh `docker compose down -v` first)
+| Test | Result |
+|---|---|
+| Before the staging fix: first runs for 2026-12-22 and 2026-08-11 on an empty warehouse | Both green, 29/29 tests, but `daily_sales` held 1 day (147,554.93). **This is the bug the fix closes** |
+| First scheduled run after the fix (`day=2026-12-22`, empty warehouse) | 350 / 150 rows, 90 days, total 13,300,107.63 |
+| Run 2026-08-11, then clear and rerun it twice | Total 13,300,107.63 and 2026-08-11 = 147,554.93 all three times. `raw.northstar_fares` 700 → 1,050 → 1,400; `stg_sales` stays 350 |
+| Trigger 2026-07-15 and 2026-09-25 together | Second run started (15:55:50.94) after the first ended (15:55:50.37) |
+| Backfill 08-10 to 08-13, before the pool | Backfill `max_active_runs` was 10: all three `dbt_build` tasks started at 15:59:52.81. Totals still right, but two writers at once |
+| Same backfill with the pool | Six tasks one after another, none overlapping (16:04:06 to 16:04:40). Totals unchanged |
+| Load `fares_northstar_bad_amount.csv`, run 2026-08-11 | `unique_combination_of_columns_stg_sales_source__sale_id` FAIL 1, 13 SKIP (`int_all_sales`, `daily_sales` and their tests), in attempt 1 and attempt 2. Run failed. One email: "[raiya] sales_pipeline failed: dbt_build for 2026-08-11". Mart still 13,300,107.63 |
+| Delete the 5 bad rows from raw, `dbt build --full-refresh`, clear the failed run | 29/29 pass, the run goes green, totals back to 13,300,107.63 |
+
+### Notes for DE-6
+- Rerun a date with `airflow tasks clear`, not a second trigger: Airflow allows one run per logical date.
+- `airflow backfill create --to-date` is the day **after** the last sale date wanted.
+- `load_raw` reloads every file in `data/` on each run (ADR 0007, Consequences). Totals don't change; `raw` grows.
+- After `docker compose down -v`, run `docker compose up airflow-init` again, or the pool won't exist and tasks will sit in the queue.
+
 ## How to run
 ```bash
 python scripts/load_raw.py            # load data/ into raw (host needs psycopg2; RAIYA_DB_PASSWORD set)
@@ -66,8 +95,8 @@ dbt build --full-refresh               # after removing a bad file from raw
 ## Open items / for the next person
 1. **`Dockerfile` and `init-db.sql` now exist** and the scaffold was re-checked against them: dbt-core 1.11.15 + dbt-postgres 1.11.0 (the Dockerfile pins) with the `raw`/`staging`/`mart` schemas from `init-db.sql` gives the same 350 / 150 result. The full stack WAS run on 2026-12-23: build OK, all 6 services healthy, `dbt debug` passes inside the container, load + `dbt build` gives 350 / 150 there too.
    - **Port clash:** if another compose project already holds 5432/8025/8080, set `POSTGRES_PORT`, `MAILPIT_UI_PORT`, `AIRFLOW_PORT` in `.env` (I used 15432/18025/18080).
-   - **`scripts/` is not mounted** into the Airflow containers, so the DAG can't run `load_raw.py` yet. Add `./scripts:/opt/airflow/scripts` to the compose volumes (Enoch). Still missing: `dags/` (`README.md` done in DE-4). `docker-compose (2).yml` is an identical copy of `docker-compose.yml` and can be deleted.
-2. **Raw loading is my design**, not in the tickets. The compose file mentions a `raw` layer but not who fills it. Airflow will need a load task before `dbt build`.
+   - ~~**`scripts/` is not mounted**~~ Done in DE-5: `./scripts:/opt/airflow/scripts` is in the compose volumes and `dags/` exists. `docker-compose (2).yml` is no longer in the repo.
+2. **Raw loading is my design**, not in the tickets. The compose file mentions a `raw` layer but not who fills it. _(DE-5: the DAG's `load_raw` task now runs it before `dbt build`.)_
 3. ~~PROJECT_BRIEF.md said DuckDB~~ Fixed: brief and tickets now say PostgreSQL, matching compose. _(DE-4 note: on `main`, PROJECT_BRIEF.md and TICKETS.md still say DuckDB. This fix didn't land either. Still open; ADR 0002 records that PostgreSQL is correct.)_
 4. ~~**DE-3** (Samuel)~~ Done, merged in PR #11.
 5. ~~**DE-4** (Andrew)~~ Done. See the DE-4 section above. Used custom generic tests, not `dbt_utils`.

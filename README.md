@@ -88,7 +88,62 @@ dbt docs generate && dbt docs serve --port 8081   # browse model and column desc
 
 Always use `dbt build`, not `dbt run`. `build` runs each model's tests straight after the model and skips anything downstream of a failure. `run` builds the models without testing them.
 
-In production, the Airflow DAG `sales_pipeline` runs `dbt build` each night and passes the run date as `day` (DE-5).
+---
+
+## Airflow: `sales_pipeline`
+
+The DAG in [dags/sales_pipeline.py](dags/sales_pipeline.py) runs the two steps above every night at 02:00 UTC, for the previous day's sale date:
+
+```
+load_raw  ──▶  dbt_build --vars '{day: "<sale date>"}'
+```
+
+| Setting | Value | Why |
+|---|---|---|
+| Schedule | `CronDataIntervalTimetable("0 2 * * *")` | The run at 02:00 on 12 August has logical date (`ds`) 11 August, the day it processes |
+| `retries` | 1, after 2 minutes | Covers a passing hiccup (database restart). A failed test fails the retry too |
+| `max_active_runs` | 1 | One scheduled or manual run at a time |
+| `pool` | `raiya_warehouse`, 1 slot | A backfill ignores `max_active_runs`. The pool stops two tasks writing to the warehouse together, whatever started them |
+| `catchup` | `False` | Unpausing doesn't start a run for every night since July. Use a backfill instead |
+| On failure | Email to `ALERT_TO` (Mailpit) | Sent once, after the last try |
+
+The DAG is paused when first loaded. Unpause it in the UI, or:
+
+```bash
+docker compose exec airflow-scheduler airflow dags unpause sales_pipeline
+```
+
+On an empty warehouse the first run loads every date, whatever its own date is: the `day` filter applies only once the staging tables exist ([ADR 0007](docs/adr/0007-airflow-schedule-and-one-writer.md)).
+
+**Run one date by hand:**
+
+```bash
+docker compose exec airflow-scheduler airflow dags trigger sales_pipeline --logical-date 2026-08-11T02:00:00+00:00
+```
+
+**Rerun a date** (Airflow allows one run per logical date, so clear it instead of triggering again):
+
+```bash
+docker compose exec airflow-scheduler airflow tasks clear sales_pipeline --start-date 2026-08-11 --end-date 2026-08-11T23:59 --yes
+```
+
+**Backfill a range.** `--to-date` is the day **after** the last sale date you want: this runs 10, 11 and 12 August, one task at a time. `--reprocess-behavior completed` reruns dates that already succeeded.
+
+```bash
+docker compose exec airflow-scheduler airflow backfill create --dag-id sales_pipeline \
+    --from-date 2026-08-10 --to-date 2026-08-13 --reprocess-behavior completed
+```
+
+**When `dbt_build` fails:** a failed test makes `dbt build` exit non-zero, the retry fails the same way, an email arrives in Mailpit (http://localhost:8025) with a link to the log, and `mart.daily_sales` keeps its last good totals. Fix the data (see "Removing a bad file" below), run `dbt build --full-refresh`, then clear the failed run.
+
+**Logs:** in the UI (open the run, then the task), or on disk at `logs/dag_id=sales_pipeline/run_id=<run>/task_id=<task>/attempt=<n>.log`. The dbt summary line is `Done. PASS=… ERROR=… SKIP=…`.
+
+**DAG checks** (one retry, the pool, the `day` var, task order), run inside the Airflow image:
+
+```bash
+docker compose run --rm -v ./tests:/opt/airflow/tests airflow-scheduler \
+    python -m unittest discover -s /opt/airflow/tests -v
+```
 
 ---
 
@@ -133,6 +188,7 @@ Then run `dbt build --full-refresh`. Staging is rebuilt from what is left in raw
 
 ```
 .
+├── dags/sales_pipeline.py     Airflow DAG: load_raw, then dbt_build for one sale date
 ├── data/                      sample fare files (NorthStar in data/, AeroLink in data/online/)
 ├── dbt/
 │   ├── dbt_project.yml        layer config (schemas, materializations) and the `day` var
@@ -145,8 +201,9 @@ Then run `dbt build --full-refresh`. Staging is rebuilt from what is left in raw
 │   └── tests/generic/         custom tests: not_negative, unique_combination_of_columns
 ├── docs/adr/                  architecture decision records (0001 is the ETL vs ELT note)
 ├── scripts/load_raw.py        CSV -> raw loader
+├── tests/                     DAG checks (unittest, run inside the Airflow image)
 ├── fares_northstar_*.csv      test files: exact duplicate and conflicting amounts (kept out of data/)
-├── docker-compose.yml         Postgres, Airflow, Mailpit
+├── docker-compose.yml         Postgres, Airflow, Mailpit; airflow-init creates the raiya_warehouse pool
 ├── Dockerfile                 Airflow image with dbt in /opt/dbt-venv
 ├── init-db.sql                creates the airflow database and the raw/staging/mart schemas
 ├── .env.example               template for local secrets (copy to .env, never commit)
@@ -154,8 +211,6 @@ Then run `dbt build --full-refresh`. Staging is rebuilt from what is left in raw
 ├── HANDOVER.md                current state and open items
 └── TICKETS.md                 work items DE-1 onward
 ```
-
-`dags/` (Airflow, DE-5) is mounted by `docker-compose.yml` and is still being built.
 
 ---
 
